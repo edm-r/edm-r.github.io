@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Globe terrestre · TD3</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    .status-panel {
+      position: absolute;
+      inset: 1rem auto auto 1rem;
+      max-width: min(22rem, calc(100vw - 2rem));
+      box-sizing: border-box;
+      padding: 0.75rem;
+      border-radius: 0.5rem;
+      background: #172033;
+      color: white;
+      font: 1rem system-ui, sans-serif;
+      pointer-events: none;
+    }
+    .status-panel p { margin: 0; }
+    #country-status { margin-top: 0.4rem; font-size: 0.875rem; color: #d5dced; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="status-panel">
+    <p id="position-status" role="status">Recherche de votre position…</p>
+    <p id="country-status" role="status">Chargement des drapeaux…</p>
+  </div>
+  <script type="module" src="./script.js"></script>
+</body>
+</html>
