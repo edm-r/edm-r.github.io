@@ -60,7 +60,6 @@ const engine = new BABYLON.Engine(canvas, true);
 const ui = {
     startScreen: document.getElementById("startScreen"),
     btnStart: document.getElementById("btnStart"),
-    btnSimulate: document.getElementById("btnSimulate"),
     questTitle: document.getElementById("questTitle"),
     questHint: document.getElementById("questHint"),
     scoreBadge: document.getElementById("scoreBadge"),
@@ -314,13 +313,12 @@ function setupGeolocation() {
 
     navigator.geolocation.watchPosition(
         (pos) => {
-            const isFirstFix = state.gpsAccuracy === null;
             state.userLat = pos.coords.latitude;
             state.userLon = pos.coords.longitude;
             state.gpsAccuracy = Math.round(pos.coords.accuracy);
 
             // Au tout premier fix GPS, on génère les coordonnées réelles des étapes autour du joueur
-            if (isFirstFix) {
+            if (state.questSteps.length === 0) {
                 state.questSteps = createQuestSteps(state.userLat, state.userLon);
             }
 
@@ -469,29 +467,6 @@ ui.btnStart.addEventListener("click", async () => {
     await setupARBackground(scene);
     await setupOrientationListener();
     setupGeolocation();
-});
-
-// Bouton de test : place artificiellement la cible devant le joueur
-ui.btnSimulate.addEventListener("click", () => {
-    if (state.currentStepIndex >= QUEST_TEMPLATES.length) {
-        // Réinitialise la quête si elle était finie
-        state.currentStepIndex = 0;
-    }
-
-    if (state.questSteps.length === 0) {
-        // Si le GPS n'a pas encore répondu, on crée des coordonnées fictives
-        state.userLat = 43.7102;
-        state.userLon = 7.2620;
-        state.questSteps = createQuestSteps(state.userLat, state.userLon);
-    }
-
-    const currentStep = state.questSteps[state.currentStepIndex];
-    Object.assign(currentStep, getDestination(
-        state.userLat, state.userLon, state.targetAngleY, TARGET_DISTANCE_METERS
-    ));
-
-    recalculateTargetPosition();
-    showToast(`Cible téléportée à ${TARGET_DISTANCE_METERS} m devant vous !`);
 });
 
 let animTime = 0;
