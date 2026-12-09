@@ -60,6 +60,9 @@ const engine = new BABYLON.Engine(canvas, true);
 const ui = {
     startScreen: document.getElementById("startScreen"),
     btnStart: document.getElementById("btnStart"),
+    cameraFeed: document.getElementById("cameraFeed"),
+    cameraStatus: document.getElementById("cameraStatus"),
+    btnRetryCamera: document.getElementById("btnRetryCamera"),
     questTitle: document.getElementById("questTitle"),
     questHint: document.getElementById("questHint"),
     scoreBadge: document.getElementById("scoreBadge"),
@@ -142,6 +145,7 @@ function createQuestSteps(lat, lon) {
 // ============================================================================
 function createScene() {
     const newScene = new BABYLON.Scene(engine);
+    newScene.clearColor = new BABYLON.Color4(0, 0, 0, 0);
 
     // Lumière ambiante + directionnelle pour donner du relief à la créature
     const hemiLight = new BABYLON.HemisphericLight("hemiLight", new BABYLON.Vector3(0, 1, 0), newScene);
@@ -241,23 +245,57 @@ function updateCreatureInScene() {
 // ============================================================================
 // CAPTEURS : CAMÉRA AR, BOUSSOLE & GPS
 // ============================================================================
-async function setupARBackground(targetScene) {
+function setCameraStatus(message, canRetry = false) {
+    ui.cameraStatus.textContent = message;
+    ui.cameraStatus.hidden = message === "";
+    ui.btnRetryCamera.hidden = !canRetry;
+}
+
+async function getCameraStream() {
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "environment" },
+        return await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
             audio: false
         });
-        const video = document.createElement("video");
-        video.setAttribute("playsinline", "");
-        video.setAttribute("autoplay", "");
-        video.srcObject = stream;
-        await video.play();
+    } catch (error) {
+        if (error.name !== "NotFoundError" && error.name !== "OverconstrainedError") throw error;
+        return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
+}
 
-        const background = new BABYLON.Layer("background", null, targetScene, true);
-        background.texture = new BABYLON.VideoTexture("video", video, targetScene, true);
-    } catch (err) {
-        ui.questHint.innerHTML =
-            "<strong>Caméra indisponible :</strong> vérifiez HTTPS et les autorisations.";
+async function setupARBackground() {
+    if (!window.isSecureContext) {
+        setCameraStatus("Caméra indisponible en HTTP. Ouvrez cette page en HTTPS.");
+        return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraStatus("Caméra non disponible dans ce navigateur. Essayez dans Chrome ou Safari.");
+        return;
+    }
+
+    setCameraStatus("Activation de la caméra…");
+    let stream;
+    try {
+        stream = await getCameraStream();
+        ui.cameraFeed.muted = true;
+        ui.cameraFeed.srcObject = stream;
+        await ui.cameraFeed.play();
+        setCameraStatus("");
+    } catch (error) {
+        ui.cameraFeed.srcObject = null;
+        stream?.getTracks().forEach(track => track.stop());
+
+        let message = "Caméra indisponible. Réessayez.";
+        if (stream) {
+            message = "Le flux vidéo n’a pas pu démarrer. Réessayez.";
+        } else if (error.name === "NotAllowedError" || error.name === "SecurityError") {
+            message = "Autorisez la caméra pour ce site et vérifiez que le navigateur y a accès dans les réglages du téléphone.";
+        } else if (error.name === "NotReadableError" || error.name === "AbortError") {
+            message = "La caméra ne répond pas. Fermez les autres applications qui l’utilisent, puis réessayez.";
+        } else if (error.name === "NotFoundError" || error.name === "OverconstrainedError") {
+            message = "Aucune caméra compatible n’a été trouvée.";
+        }
+        setCameraStatus(message, true);
     }
 }
 
@@ -460,14 +498,15 @@ function showToast(message) {
 // ============================================================================
 scene = createScene();
 
-ui.btnStart.addEventListener("click", async () => {
+ui.btnStart.addEventListener("click", () => {
     state.started = true;
     ui.startScreen.style.display = "none";
 
-    await setupARBackground(scene);
-    await setupOrientationListener();
+    setupARBackground();
+    setupOrientationListener();
     setupGeolocation();
 });
+ui.btnRetryCamera.addEventListener("click", setupARBackground);
 
 let animTime = 0;
 engine.runRenderLoop(() => {
