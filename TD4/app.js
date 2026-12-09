@@ -1,15 +1,14 @@
 // ============================================================================
 // CONFIGURATION DE LA QUÊTE (Étapes séquentielles)
 // ============================================================================
-// Par défaut, si aucun GPS n'est encore fixé, les étapes sont générées autour
-// de la position initiale du joueur (offsets en degrés : ~0.0001° ≈ 11 mètres).
+const TARGET_DISTANCE_METERS = 5;
+
 const QUEST_TEMPLATES = [
     {
         id: "ignis",
         name: "1. Esprit Solaire (Nord-Est)",
         hint: "Dirigez-vous vers le Nord-Est et balayez l'horizon pour le repérer.",
-        offsetLat: 0.00012,  // ~13 m au Nord
-        offsetLon: 0.00012,  // ~9 m à l'Est
+        bearing: 45,
         spawnRadius: 35,     // Apparaît en AR à moins de 35 mètres
         color: new BABYLON.Color3(1, 0.35, 0.1),
         accentColor: new BABYLON.Color3(1, 0.85, 0.2)
@@ -18,8 +17,7 @@ const QUEST_TEMPLATES = [
         id: "aqua",
         name: "2. Gardien Abyssal (Ouest)",
         hint: "Bien joué ! Une énergie aquatique a été détectée à l'Ouest.",
-        offsetLat: -0.00004,
-        offsetLon: -0.00018, // ~14 m à l'Ouest
+        bearing: 270,
         spawnRadius: 35,
         color: new BABYLON.Color3(0.1, 0.65, 1),
         accentColor: new BABYLON.Color3(0.5, 0.95, 1)
@@ -28,8 +26,7 @@ const QUEST_TEMPLATES = [
         id: "terra",
         name: "3. Cristal Ancien (Sud)",
         hint: "Dernière étape : tournez vers le Sud pour sécuriser le Cristal Ancien.",
-        offsetLat: -0.00015, // ~16 m au Sud
-        offsetLon: 0.00003,
+        bearing: 180,
         spawnRadius: 35,
         color: new BABYLON.Color3(0.2, 0.9, 0.45),
         accentColor: new BABYLON.Color3(0.85, 1, 0.4)
@@ -81,8 +78,9 @@ let creatureCore = null;
 let creatureRing = null;
 
 // ============================================================================
-// OUTILS GÉOSPATIAUX (Haversine & Azimut)
+// OUTILS GÉOSPATIAUX (Distance, azimut et destination)
 // ============================================================================
+const EARTH_RADIUS_METERS = 6371000;
 const toRad = (deg) => (deg * Math.PI) / 180;
 const toDeg = (rad) => (rad * 180) / Math.PI;
 
@@ -90,7 +88,6 @@ const toDeg = (rad) => (rad * 180) / Math.PI;
  * Calcule la distance en mètres entre deux coordonnées GPS
  */
 function getDistanceMeters(lat1, lon1, lat2, lon2) {
-    const R = 6371000; // Rayon de la Terre en mètres
     const dLat = toRad(lat2 - lat1);
     const dLon = toRad(lon2 - lon1);
     const a =
@@ -98,7 +95,7 @@ function getDistanceMeters(lat1, lon1, lat2, lon2) {
         Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
         Math.sin(dLon / 2) * Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
+    return EARTH_RADIUS_METERS * c;
 }
 
 /**
@@ -115,6 +112,30 @@ function getBearingDegrees(lat1, lon1, lat2, lon2) {
         Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
 
     return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function getDestination(lat, lon, bearing, distanceMeters) {
+    const phi1 = toRad(lat);
+    const theta = toRad(bearing);
+    const delta = distanceMeters / EARTH_RADIUS_METERS;
+
+    const phi2 = Math.asin(
+        Math.sin(phi1) * Math.cos(delta) +
+        Math.cos(phi1) * Math.sin(delta) * Math.cos(theta)
+    );
+    const lambda2 = toRad(lon) + Math.atan2(
+        Math.sin(theta) * Math.sin(delta) * Math.cos(phi1),
+        Math.cos(delta) - Math.sin(phi1) * Math.sin(phi2)
+    );
+
+    return { lat: toDeg(phi2), lon: ((toDeg(lambda2) + 540) % 360) - 180 };
+}
+
+function createQuestSteps(lat, lon) {
+    return QUEST_TEMPLATES.map((template) => ({
+        ...template,
+        ...getDestination(lat, lon, template.bearing, TARGET_DISTANCE_METERS)
+    }));
 }
 
 // ============================================================================
@@ -293,17 +314,14 @@ function setupGeolocation() {
 
     navigator.geolocation.watchPosition(
         (pos) => {
+            const isFirstFix = state.gpsAccuracy === null;
             state.userLat = pos.coords.latitude;
             state.userLon = pos.coords.longitude;
             state.gpsAccuracy = Math.round(pos.coords.accuracy);
 
             // Au tout premier fix GPS, on génère les coordonnées réelles des étapes autour du joueur
-            if (state.questSteps.length === 0) {
-                state.questSteps = QUEST_TEMPLATES.map((tpl) => ({
-                    ...tpl,
-                    lat: state.userLat + tpl.offsetLat,
-                    lon: state.userLon + tpl.offsetLon
-                }));
+            if (isFirstFix) {
+                state.questSteps = createQuestSteps(state.userLat, state.userLon);
             }
 
             recalculateTargetPosition();
@@ -453,7 +471,7 @@ ui.btnStart.addEventListener("click", async () => {
     setupGeolocation();
 });
 
-// Bouton de test : rapproche artificiellement la cible à 6m devant le joueur
+// Bouton de test : place artificiellement la cible devant le joueur
 ui.btnSimulate.addEventListener("click", () => {
     if (state.currentStepIndex >= QUEST_TEMPLATES.length) {
         // Réinitialise la quête si elle était finie
@@ -464,24 +482,16 @@ ui.btnSimulate.addEventListener("click", () => {
         // Si le GPS n'a pas encore répondu, on crée des coordonnées fictives
         state.userLat = 43.7102;
         state.userLon = 7.2620;
-        state.questSteps = QUEST_TEMPLATES.map((tpl) => ({
-            ...tpl,
-            lat: state.userLat + tpl.offsetLat,
-            lon: state.userLon + tpl.offsetLon
-        }));
+        state.questSteps = createQuestSteps(state.userLat, state.userLon);
     }
 
-    // Place la cible actuelle à 6 mètres dans la direction actuelle du téléphone
     const currentStep = state.questSteps[state.currentStepIndex];
-    const rad = toRad(state.targetAngleY);
-    const metersOffset = 6;
-    currentStep.lat = state.userLat + (Math.cos(rad) * metersOffset) / 111320;
-    currentStep.lon =
-        state.userLon +
-        (Math.sin(rad) * metersOffset) / (111320 * Math.cos(toRad(state.userLat)));
+    Object.assign(currentStep, getDestination(
+        state.userLat, state.userLon, state.targetAngleY, TARGET_DISTANCE_METERS
+    ));
 
     recalculateTargetPosition();
-    showToast("Cible téléportée à 6 m devant vous !");
+    showToast(`Cible téléportée à ${TARGET_DISTANCE_METERS} m devant vous !`);
 });
 
 let animTime = 0;
