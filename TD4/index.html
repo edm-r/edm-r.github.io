@@ -1,117 +1,229 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>Babylon.js - AR Géolocalisée (Correction Finale)</title>
+    <title>Babylon.js - Quête AR Géolocalisée</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
     <style>
-        html, body { overflow: hidden; width: 100%; height: 100%; margin: 0; padding: 0; }
-        #renderCanvas { width: 100%; height: 100%; touch-action: none; }
-        #info { position: absolute; bottom: 10px; left: 10px; color: white; background-color: rgba(0,0,0,0.7); padding: 10px; border-radius: 5px; font-family: sans-serif; font-size: 14px; }
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        html, body {
+            overflow: hidden;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #111;
+        }
+        #renderCanvas {
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            display: block;
+        }
+
+        /* Écran de démarrage (nécessaire pour permissions caméra + capteurs iOS/Android) */
+        #startScreen {
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            text-align: center;
+            z-index: 20;
+        }
+        #startScreen h1 {
+            margin: 0 0 12px 0;
+            font-size: 26px;
+            color: #38bdf8;
+        }
+        #startScreen p {
+            max-width: 360px;
+            line-height: 1.5;
+            color: #cbd5e1;
+            margin-bottom: 24px;
+            font-size: 15px;
+        }
+        #btnStart {
+            background: linear-gradient(135deg, #0ea5e9, #2563eb);
+            color: white;
+            border: none;
+            padding: 14px 28px;
+            font-size: 16px;
+            font-weight: 700;
+            border-radius: 999px;
+            box-shadow: 0 8px 20px rgba(14, 165, 233, 0.4);
+            cursor: pointer;
+        }
+        #btnStart:active { transform: scale(0.97); }
+
+        /* HUD Supérieur : Quête & Progression */
+        #hudTop {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            right: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 10px;
+            z-index: 10;
+            pointer-events: none;
+        }
+        .card {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: white;
+            padding: 10px 14px;
+            border-radius: 12px;
+            font-size: 13px;
+        }
+        #questTitle {
+            font-weight: 700;
+            color: #38bdf8;
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+        #questHint {
+            color: #e2e8f0;
+            line-height: 1.35;
+        }
+        #scoreBadge {
+            font-weight: 700;
+            white-space: nowrap;
+            color: #fbbf24;
+            font-size: 14px;
+        }
+
+        /* Indicateurs de direction hors champ (flèches gauche / droite) */
+        .turn-indicator {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(251, 191, 36, 0.9);
+            color: #0f172a;
+            font-weight: 900;
+            font-size: 20px;
+            padding: 10px 12px;
+            border-radius: 50%;
+            z-index: 10;
+            display: none;
+            animation: pulse 1s infinite;
+            pointer-events: none;
+        }
+        #turnLeft { left: 12px; }
+        #turnRight { right: 12px; }
+
+        @keyframes pulse {
+            0%, 100% { transform: translateY(-50%) scale(1); }
+            50% { transform: translateY(-50%) scale(1.15); }
+        }
+
+        /* HUD Inférieur : Radar & Télémétrie */
+        #hudBottom {
+            position: absolute;
+            bottom: 14px;
+            left: 12px;
+            right: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            gap: 10px;
+            z-index: 10;
+        }
+        #telemetry {
+            flex: 1;
+            pointer-events: none;
+        }
+        #distanceStatus {
+            font-size: 15px;
+            font-weight: 700;
+            color: #4ade80;
+            margin-bottom: 4px;
+        }
+        #sensorDebug {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+        #btnSimulate {
+            background: rgba(30, 41, 59, 0.9);
+            color: #cbd5e1;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            padding: 10px 12px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        /* Notification centrale de capture / victoire */
+        #toast {
+            position: absolute;
+            top: 42%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(16, 185, 129, 0.95);
+            color: white;
+            padding: 16px 24px;
+            border-radius: 16px;
+            font-weight: 700;
+            font-size: 16px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            z-index: 15;
+            display: none;
+            pointer-events: none;
+        }
     </style>
     <script src="https://cdn.babylonjs.com/babylon.js"></script>
 </head>
 <body>
-    <div id="info">Initialisation...</div>
+    <!-- Écran d'accueil pour débloquer les permissions mobiles -->
+    <div id="startScreen">
+        <h1>Chasse AR Géolocalisée</h1>
+        <p>
+            Déplacez-vous et pivotez autour de vous pour localiser les créatures cachées.
+            Touchez-les à l'écran dès qu'elles apparaissent pour les capturer !
+        </p>
+        <button id="btnStart">Démarrer la quête</button>
+    </div>
+
+    <!-- HUD Supérieur -->
+    <div id="hudTop">
+        <div class="card" style="flex: 1;">
+            <div id="questTitle">Initialisation...</div>
+            <div id="questHint">En attente du signal GPS...</div>
+        </div>
+        <div class="card" id="scoreBadge">0 / 3</div>
+    </div>
+
+    <!-- Flèches d'aide au repérage -->
+    <div id="turnLeft" class="turn-indicator">◀</div>
+    <div id="turnRight" class="turn-indicator">▶</div>
+
+    <!-- Notification temporaire -->
+    <div id="toast"></div>
+
+    <!-- HUD Inférieur -->
+    <div id="hudBottom">
+        <div class="card" id="telemetry">
+            <div id="distanceStatus">Recherche GPS...</div>
+            <div id="sensorDebug">Cap: --° | Précision: --</div>
+        </div>
+        <!-- Bouton pratique pour tester la capture sans avoir à marcher dehors -->
+        <button id="btnSimulate" title="Téléporter la cible à proximité pour tester">
+            Mode Test (Proche)
+        </button>
+    </div>
+
     <canvas id="renderCanvas"></canvas>
 
-    <script>
-        const canvas = document.getElementById('renderCanvas');
-        const engine = new BABYLON.Engine(canvas, true);
-        const infoDiv = document.getElementById('info');
-
-        // --- Paramètres de la scène ---
-        const distance = 10;
-        const cubeSize = 1;
-        const smoothingFactor = 0.05;
-
-        // Variables pour le lissage de l'orientation
-        let targetAngleY = 0;
-        let smoothedAngleY = 0;
-
-        const createScene = () => {
-            const scene = new BABYLON.Scene(engine);
-            const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
-            const camera = new BABYLON.FreeCamera("camera", new BABYLON.Vector3(0, 0, 0), scene);
-            
-            // Placement fixe des cubes
-            const cubeNorth = BABYLON.MeshBuilder.CreateBox("Nord", { size: cubeSize }, scene);
-            cubeNorth.position = new BABYLON.Vector3(0, 0, distance);
-            cubeNorth.material = new BABYLON.StandardMaterial("matN", scene);
-            cubeNorth.material.emissiveColor = BABYLON.Color3.Red();
-
-            const cubeEast = BABYLON.MeshBuilder.CreateBox("Est", { size: cubeSize }, scene);
-            cubeEast.position = new BABYLON.Vector3(distance, 0, 0);
-            cubeEast.material = new BABYLON.StandardMaterial("matE", scene);
-            cubeEast.material.emissiveColor = BABYLON.Color3.Green();
-
-            const cubeSouth = BABYLON.MeshBuilder.CreateBox("Sud", { size: cubeSize }, scene);
-            cubeSouth.position = new BABYLON.Vector3(0, 0, -distance);
-            cubeSouth.material = new BABYLON.StandardMaterial("matS", scene);
-            cubeSouth.material.emissiveColor = BABYLON.Color3.Blue();
-
-            const cubeWest = BABYLON.MeshBuilder.CreateBox("Ouest", { size: cubeSize }, scene);
-            cubeWest.position = new BABYLON.Vector3(-distance, 0, 0);
-            cubeWest.material = new BABYLON.StandardMaterial("matW", scene);
-            cubeWest.material.emissiveColor = BABYLON.Color3.Yellow();
-
-            setupARBackground(scene);
-            setupOrientationListener(); 
-
-            return scene;
-        };
-
-        const setupARBackground = (scene) => {
-            navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-                .then(stream => {
-                    const video = document.createElement('video');
-                    video.setAttribute('playsinline', '');
-                    video.setAttribute('autoplay', '');
-                    video.srcObject = stream;
-                    video.play();
-                    
-                    const background = new BABYLON.Layer("background", null, scene, true);
-                    background.texture = new BABYLON.VideoTexture("video", video, scene, true);
-                }).catch(err => {
-                    infoDiv.innerHTML = "<strong>Erreur:</strong> Caméra inaccessible. Assurez-vous d'utiliser <strong>HTTPS</strong>.";
-                });
-        };
-
-        const setupOrientationListener = () => {
-            window.addEventListener("deviceorientationabsolute", (event) => {
-                if (event.alpha !== null) {
-                    // --- CORRECTION FINALE AVEC L'API MODERNE ---
-                    // screen.orientation.angle donne 0°, 90°, 180°, 270°
-                    const screenAngle = screen.orientation.angle || 0;
-                    
-                    // On soustrait l'angle de l'écran pour obtenir le vrai cap
-                    const compensatedAlpha = event.alpha - screenAngle;
-
-                    targetAngleY = -compensatedAlpha;
-                    infoDiv.textContent = `Cap: ${(compensatedAlpha % 360).toFixed(1)}°`;
-                }
-            }, true);
-        };
-
-        const scene = createScene();
-        
-        engine.runRenderLoop(() => {
-            let delta = targetAngleY - smoothedAngleY;
-            // Gère le passage de 360° à 0°
-            if (Math.abs(delta) > 180) {
-                delta -= Math.sign(delta) * 360;
-            }
-            
-            smoothedAngleY += delta * smoothingFactor;
-            
-            scene.activeCamera.rotation.y = BABYLON.Tools.ToRadians(smoothedAngleY);
-            
-            scene.render();
-        });
-
-        window.addEventListener('resize', () => {
-            engine.resize();
-        });
-    </script>
+    <!-- Fichier JavaScript séparé -->
+    <script src="./app.js"></script>
 </body>
 </html>
